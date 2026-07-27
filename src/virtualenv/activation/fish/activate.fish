@@ -61,6 +61,9 @@ end
 deactivate nondestructive
 
 set -gx VIRTUAL_ENV __VIRTUAL_ENV__
+if not test -d "$VIRTUAL_ENV"
+    set -gx VIRTUAL_ENV (dirname -- (dirname -- (realpath -- (status -f))))
+end
 if string match -qr 'CYGWIN|MSYS|MINGW' (uname)
     set -gx VIRTUAL_ENV (cygpath -u $VIRTUAL_ENV)
 end

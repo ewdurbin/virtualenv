@@ -10,6 +10,7 @@ import pytest
 
 from virtualenv.activation import FishActivator
 from virtualenv.info import IS_WIN
+from virtualenv.run import cli_run
 
 FISH = shutil.which("fish")
 
@@ -48,6 +49,7 @@ def test_fish_tkinter_generation(tmp_path, tcl_lib, tk_lib, present) -> None:
     content = (creator.bin_dir / "activate.fish").read_text(encoding="utf-8")
 
     # THEN
+    assert "(realpath -- (status -f))" in content
     # PKG_CONFIG_PATH is always set
     assert 'set -gx _OLD_PKG_CONFIG_PATH "$PKG_CONFIG_PATH"' in content
     assert 'set -gx PKG_CONFIG_PATH "$VIRTUAL_ENV/lib/pkgconfig:$PKG_CONFIG_PATH"' in content
@@ -59,6 +61,48 @@ def test_fish_tkinter_generation(tmp_path, tcl_lib, tk_lib, present) -> None:
     else:
         assert "if test -n ''\n  if set -q TCL_LIBRARY;" in content
         assert "if test -n ''\n  if set -q TK_LIBRARY;" in content
+
+
+@pytest.mark.skipif(IS_WIN, reason="fish is not available on Windows")
+@pytest.mark.skipif(FISH is None, reason="fish is not installed")
+@pytest.mark.parametrize("migrated", [False, True], ids=["original", "migrated"])
+def test_fish_activate_preserves_environment_and_working_directory(tmp_path, current_fastest, migrated) -> None:
+    original = tmp_path / "original"
+    cli_run([
+        "--without-pip",
+        str(original),
+        "--creator",
+        current_fastest,
+        "--no-periodic-update",
+        "--activators",
+        "fish",
+    ])
+    environment = original
+    if migrated:
+        environment = tmp_path / "migrated"
+        shutil.move(original, environment)
+
+    work_dir = tmp_path / "workdir"
+    work_dir.mkdir()
+    activate_script = environment / "bin" / "activate.fish"
+    result = subprocess.run(
+        [
+            FISH,
+            "--command",
+            (
+                f"source {FishActivator.quote(str(activate_script))}; or exit; "
+                'printf "%s\\n" "$VIRTUAL_ENV" "$PATH[1]" "$PWD"; deactivate; printf "%s\\n" "$PWD"'
+            ),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(work_dir),
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(environment), str(environment / "bin"), str(work_dir), str(work_dir)]
 
 
 @pytest.mark.skipif(IS_WIN, reason="fish is not available on Windows")
