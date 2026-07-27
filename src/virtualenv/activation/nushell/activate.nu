@@ -48,7 +48,13 @@ export-env {
         }
     }
 
-    let virtual_env = __VIRTUAL_ENV__
+    # `path self` is evaluated while parsing, before the activation overlay runs.
+    const script_virtual_env = (path self | path dirname | path dirname)
+    let virtual_env = if (__VIRTUAL_ENV__ | path exists) {
+        __VIRTUAL_ENV__
+    } else {
+        $script_virtual_env
+    }
     let bin = __BIN_NAME__
     let path_name = if (has-env 'Path') { 'Path' } else { 'PATH' }
     let venv_path = ([$virtual_env $bin] | path join)

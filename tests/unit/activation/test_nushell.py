@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import subprocess
 from argparse import Namespace
-from shutil import which
+from shutil import move, which
 from typing import TYPE_CHECKING
 
 import pytest
@@ -44,6 +44,7 @@ def test_nushell_tkinter_generation(tmp_path) -> None:
     content = (creator.bin_dir / "activate.nu").read_text(encoding="utf-8")
 
     # THEN
+    assert "const script_virtual_env = (path self | path dirname | path dirname)" in content
     # PKG_CONFIG_PATH is always set
     assert "let old_pkg_config_path = if (has-env 'PKG_CONFIG_PATH')" in content
     assert "let new_pkg_config_path = " in content
@@ -64,6 +65,47 @@ def test_nushell_tkinter_generation(tmp_path) -> None:
     alias_idx = next(i for i, line in enumerate(lines) if "export alias deactivate" in line)
     assert alias_idx > 0
     assert "overlay use activate.nu" in lines[alias_idx - 1]
+
+
+@pytest.mark.parametrize("migrated", [False, True], ids=["original", "migrated"])
+def test_nushell_activate_resolves_current_environment(tmp_path: Path, current_fastest, migrated) -> None:
+    nu = which("nu")
+    if nu is None:
+        pytest.skip("nu not installed")
+
+    original = tmp_path / "original"
+    cli_run([
+        "--without-pip",
+        str(original),
+        "--creator",
+        current_fastest,
+        "--no-periodic-update",
+        "--activators",
+        "nushell",
+    ])
+    environment = original
+    if migrated:
+        environment = tmp_path / "migrated"
+        move(original, environment)
+
+    work_dir = tmp_path / "workdir"
+    work_dir.mkdir()
+    activate_script = environment / "bin" / "activate.nu"
+    result = subprocess.run(
+        [
+            nu,
+            "--commands",
+            f"overlay use {NushellActivator.quote(str(activate_script))}; print $env.VIRTUAL_ENV; print $env.PWD",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=str(work_dir),
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(environment), str(work_dir)]
 
 
 def test_nushell(activation_tester_class, activation_tester) -> None:
