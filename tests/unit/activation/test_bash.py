@@ -76,7 +76,12 @@ def test_bash_tkinter_generation(tmp_path, tcl_lib, tk_lib, present) -> None:
 
 
 @pytest.mark.skipif(IS_WIN, reason="Github Actions ships with WSL bash")
-def test_bash_activate_relocation_resolves_virtual_env(tmp_path, current_fastest) -> None:
+@pytest.mark.parametrize("shell", ["bash", "zsh", "ksh"])
+def test_bash_activate_relocation_resolves_virtual_env(tmp_path, current_fastest, shell) -> None:
+    executable = shutil.which(shell)
+    if executable is None:
+        pytest.skip(f"{shell} is not installed")
+
     original = tmp_path / "original"
     cli_run([
         "--without-pip",
@@ -94,13 +99,48 @@ def test_bash_activate_relocation_resolves_virtual_env(tmp_path, current_fastest
     work_dir.mkdir()
     activate_script = relocated / "bin" / "activate"
     result = subprocess.run(
-        ["bash", "-c", f'source "{activate_script}" 2>/dev/null && echo "$VIRTUAL_ENV"'],
+        [
+            executable,
+            "-c",
+            (
+                f"SCRIPT_PATH=unchanged; . {shlex.quote(str(activate_script))} 2>/dev/null "
+                '&& printf "%s\\n" "$VIRTUAL_ENV" "$SCRIPT_PATH" "${_VIRTUAL_ENV_ACTIVATE_PATH-unset}"'
+            ),
+        ],
         capture_output=True,
         text=True,
         cwd=str(work_dir),
     )
-    assert result.returncode == 0
-    assert result.stdout.strip() == str(relocated)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(relocated), "unchanged", "unset"]
+
+
+@pytest.mark.skipif(IS_WIN, reason="POSIX shells are not available on Windows")
+@pytest.mark.parametrize("shell", ["bash", "dash", "zsh", "ksh", "yash"])
+def test_bash_activate_with_nounset(tmp_path, current_fastest, shell) -> None:
+    executable = shutil.which(shell)
+    if executable is None:
+        pytest.skip(f"{shell} is not installed")
+
+    dest = tmp_path / "env"
+    cli_run([
+        "--without-pip",
+        str(dest),
+        "--creator",
+        current_fastest,
+        "--no-periodic-update",
+        "--activators",
+        "bash",
+    ])
+    activate_script = dest / "bin" / "activate"
+    result = subprocess.run(
+        [executable, "-c", f'set -u; . {shlex.quote(str(activate_script))} && printf "%s\\n" "$VIRTUAL_ENV"'],
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [str(dest)]
 
 
 @pytest.mark.skipif(IS_WIN, reason="Github Actions ships with WSL bash")

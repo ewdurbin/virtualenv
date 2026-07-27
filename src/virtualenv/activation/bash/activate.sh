@@ -61,9 +61,20 @@ deactivate nondestructive
 
 if [ ! -d __VIRTUAL_ENV__ ]; then
     echo "Virtual environment directory __VIRTUAL_ENV__ does not exist!" >&2
-    CURRENT_PATH=$(realpath "${BASH_SOURCE[0]}")
-    CURRENT_DIR=$(dirname "${CURRENT_PATH}")
-    VIRTUAL_ENV="$(realpath "${CURRENT_DIR}/../")"
+    if [ -n "${BASH_VERSION-}" ]; then
+        _VIRTUAL_ENV_ACTIVATE_PATH="${BASH_SOURCE[0]}"
+    elif [ -n "${ZSH_VERSION-}" ]; then
+        # Hide Zsh-specific syntax from other shells until this branch is evaluated.
+        eval '_VIRTUAL_ENV_ACTIVATE_PATH="${(%):-%x}"'
+    elif [ -n "${KSH_VERSION-}" ]; then
+        # Hide KornShell-specific syntax from other shells until this branch is evaluated.
+        eval '_VIRTUAL_ENV_ACTIVATE_PATH="${.sh.file}"'
+    else
+        echo "This shell cannot determine the path of a sourced activation script." >&2
+        return 1 2>/dev/null || exit 1
+    fi
+    VIRTUAL_ENV="$(realpath "$(dirname "$_VIRTUAL_ENV_ACTIVATE_PATH")/..")"
+    unset _VIRTUAL_ENV_ACTIVATE_PATH
 else
     VIRTUAL_ENV=__VIRTUAL_ENV__
 fi
