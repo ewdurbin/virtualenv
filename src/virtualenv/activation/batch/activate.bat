@@ -6,6 +6,7 @@
 )
 
 @set "VIRTUAL_ENV=__VIRTUAL_ENV__"
+@if not exist "%VIRTUAL_ENV%\" @for %%i in ("%~dp0..") do @set "VIRTUAL_ENV=%%~fi"
 
 @set "VIRTUAL_ENV_PROMPT=__VIRTUAL_PROMPT__"
 @if NOT DEFINED VIRTUAL_ENV_PROMPT (

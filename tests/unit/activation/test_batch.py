@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import shutil
+import subprocess
 from argparse import Namespace
 
 import pytest
 
 from virtualenv.activation import BatchActivator
+from virtualenv.info import IS_WIN
+from virtualenv.run import cli_run
 
 
 def test_batch_pydoc_bat_quoting(tmp_path) -> None:
@@ -74,6 +78,7 @@ def test_batch_tkinter_generation(tmp_path, tcl_lib, tk_lib, present) -> None:
     deactivate_content = (creator.bin_dir / "deactivate.bat").read_text(encoding="utf-8")
 
     # THEN
+    assert '@if not exist "%VIRTUAL_ENV%\\" @for %%i in ("%~dp0..") do @set "VIRTUAL_ENV=%%~fi"' in activate_content
     # PKG_CONFIG_PATH is always set
     assert '@if defined PKG_CONFIG_PATH @set "_OLD_PKG_CONFIG_PATH=%PKG_CONFIG_PATH%"' in activate_content
     assert '@set "PKG_CONFIG_PATH=%VIRTUAL_ENV%\\lib\\pkgconfig;%PKG_CONFIG_PATH%"' in activate_content
@@ -89,6 +94,40 @@ def test_batch_tkinter_generation(tmp_path, tcl_lib, tk_lib, present) -> None:
     else:
         assert '@if NOT ""=="" @set "TCL_LIBRARY="' in activate_content
         assert '@if NOT ""=="" @set "TK_LIBRARY="' in activate_content
+
+
+@pytest.mark.skipif(not IS_WIN, reason="cmd.exe is only available on Windows")
+@pytest.mark.parametrize("migrated", [False, True], ids=["original", "migrated"])
+def test_batch_activate_resolves_current_environment(tmp_path, current_fastest, migrated) -> None:
+    original = tmp_path / "original"
+    cli_run([
+        "--without-pip",
+        str(original),
+        "--creator",
+        current_fastest,
+        "--no-periodic-update",
+        "--activators",
+        "batch",
+    ])
+    environment = original
+    if migrated:
+        environment = tmp_path / "migrated"
+        shutil.move(original, environment)
+
+    work_dir = tmp_path / "workdir"
+    work_dir.mkdir()
+    activate_script = environment / "Scripts" / "activate.bat"
+    result = subprocess.run(
+        ["cmd.exe", "/d", "/v:on", "/c", f'call "{activate_script}" && echo(!VIRTUAL_ENV!'],
+        capture_output=True,
+        text=True,
+        cwd=str(work_dir),
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == str(environment)
 
 
 @pytest.mark.usefixtures("activation_python")
